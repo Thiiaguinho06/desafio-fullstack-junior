@@ -108,9 +108,15 @@ O edital pede Pagsmile ou Juntos Se Faz em sandbox, e permite simulação
 documentada quando não há acesso às credenciais. Pesquisei a documentação
 pública das duas:
 
-- **Pagsmile**: o sandbox exige conta aberta e ativada, chaves AK/SK do
-  Developer Center e IP do servidor na allowlist da credencial.
-- **Juntos Se Faz**: o staging exige token fornecido pelo gateway.
+- **Pagsmile** (https://www.pagsmile.com/pt/ e docs oficiais): o sandbox
+  exige conta no portal Banking, chaves AK/SK geradas no Developer Center
+  (Test credentials), requisições assinadas com HMAC-SHA256 e IP do
+  servidor na allowlist da credencial — allowlist vazia nega tudo. Não há
+  chaves de teste públicas.
+- **Juntos Se Faz** (https://www.juntosefaz.com.br/gateway): o ambiente
+  staging existe (API REST simulada, sem dinheiro real), mas o acesso é
+  por conta criada na plataforma + ativação + token de staging próprio
+  (Bearer). Não há token público de teste.
 
 Como nenhuma das duas libera credencial de teste de forma imediata e
 autônoma, implementei a **simulação (mock)** permitida pelo edital, atrás
