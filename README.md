@@ -6,8 +6,11 @@ nome e e-mail, inicia o pagamento e consulta o estado da transação — com
 estados visuais de carregamento, pagamento iniciado, sucesso, cancelamento
 e falha, em layout responsivo para celular e desktop.
 
-> **Pagamento simulado (mock), claramente identificado.** Nenhum valor real
-> é cobrado. O motivo está na seção [Gateway de pagamento](#gateway-de-pagamento).
+> **Gateway real em staging + mock de fallback.** A integração com a
+> Juntos Se Faz (ambiente staging, sem dinheiro real) está implementada e
+> foi testada; por padrão o projeto roda com a simulação local (mock),
+> para o avaliador executar sem credencial nenhuma. Detalhes em
+> [Gateway de pagamento](#gateway-de-pagamento).
 
 ## Tecnologias
 
@@ -32,7 +35,7 @@ src/
   logger.js             Log estruturado em JSON
   services/
     orders.js           Regras de negócio: pedidos, pagamentos, webhook
-    paymentGateway.js   Camada de integração com o gateway (mock)
+    paymentGateway.js   Camada de integração: Juntos Se Faz (staging) e mock
 tests/
   api.test.js           Testes automatizados da API
 docs/
@@ -42,7 +45,7 @@ docs/
 Separação de responsabilidades: o frontend só conversa com a API; as regras
 de negócio ficam em `services/`; a integração com o gateway fica isolada
 atrás de uma interface (`createPayment` / `getPaymentStatus`), então trocar
-o mock por um gateway real não muda o restante do sistema.
+de gateway não muda o restante do sistema.
 
 ### Fluxo de pagamento
 
@@ -98,33 +101,67 @@ nem no frontend; credenciais de gateway só existiriam no backend.
 | --- | --- | --- |
 | `PORT` | `3000` | Porta do servidor (frontend + API) |
 | `DATABASE_PATH` | `./data.db` | Arquivo do banco SQLite |
-| `PAYMENT_GATEWAY` | `mock` | Gateway ativo. Hoje só `mock` está implementado |
-| `GATEWAY_API_KEY` | *(vazio)* | Credencial do gateway real, quando houver sandbox |
+| `PAYMENT_GATEWAY` | `mock` | `mock` (simulação local) ou `juntos-se-faz` (staging real) |
+| `JUNTOS_SE_FAZ_API_TOKEN` | *(vazio)* | Token de staging, só no `.env` do backend |
+| `JUNTOS_SE_FAZ_BASE_URL` | `https://www.juntosefaz.com.br/gateway/api/v1` | Base da API de staging |
 | `GATEWAY_WEBHOOK_SECRET` | *(vazio)* | Segredo exigido no header `X-Webhook-Secret` do webhook |
 
 ## Gateway de pagamento
 
-O edital pede Pagsmile ou Juntos Se Faz em sandbox, e permite simulação
-documentada quando não há acesso às credenciais. Pesquisei a documentação
-pública das duas:
+Gateway escolhida: **Juntos Se Faz**, ambiente **staging** (simulado, sem
+dinheiro real), integrada de verdade atrás da camada em
+`src/services/paymentGateway.js`.
 
-- **Pagsmile** (https://www.pagsmile.com/pt/ e docs oficiais): o sandbox
-  exige conta no portal Banking, chaves AK/SK geradas no Developer Center
-  (Test credentials), requisições assinadas com HMAC-SHA256 e IP do
-  servidor na allowlist da credencial — allowlist vazia nega tudo. Não há
-  chaves de teste públicas.
-- **Juntos Se Faz** (https://www.juntosefaz.com.br/gateway): o ambiente
-  staging existe (API REST simulada, sem dinheiro real), mas o acesso é
-  por conta criada na plataforma + ativação + token de staging próprio
-  (Bearer). Não há token público de teste.
+Como funciona:
 
-Como nenhuma das duas libera credencial de teste de forma imediata e
-autônoma, implementei a **simulação (mock)** permitida pelo edital, atrás
-da camada de integração em `src/services/paymentGateway.js`, com a mesma
-interface que um adaptador real usaria. Com credenciais de sandbox em mãos,
-basta criar a classe do adaptador lendo `GATEWAY_API_KEY` do ambiente e
-selecioná-la em `createGateway()` — pedidos, webhook, idempotência e
-frontend não mudam. Nenhuma cobrança foi feita neste projeto.
+- Base da API: `https://www.juntosefaz.com.br/gateway/api/v1`,
+  autenticação `Authorization: Bearer <token de staging>`, somente no
+  backend. O token fica em `JUNTOS_SE_FAZ_API_TOKEN` no `.env` local —
+  nunca no repositório nem no frontend.
+- Criar pagamento: `POST /payments` com `{ amount, currency: "BRL",
+  method: "pix" }` (valor em reais, calculado no servidor a partir dos
+  preços do banco). A resposta traz `id`, `status: "pending"` e um
+  `pix_code` simulado.
+- Consultar estado: `GET /payments/:id`. O staging expõe ações de
+  simulação (`POST /payments/:id/approve`, `/decline`, `/cancel`) para
+  testar os desfechos; o adaptador dispara a ação na primeira consulta,
+  seguindo a mesma convenção do mock (e-mail contendo `recusado` recusa,
+  `cancelado` cancela, qualquer outro aprova) e depois lê o estado real
+  registrado no gateway. Status do gateway são mapeados para o domínio
+  interno (`declined` vira `failed`, por exemplo).
+- Erros do gateway viram `502` com mensagem clara; timeout de 15s; logs
+  estruturados registram evento, pedido e transação — nunca token nem
+  dados pessoais.
+- A idempotência continua valendo antes de chamar o gateway: repetir a
+  requisição com a mesma `Idempotency-Key` devolve o pagamento já criado,
+  sem criar outra cobrança no staging.
+
+Para usar o staging real:
+
+```bash
+cp .env.example .env
+# no .env: PAYMENT_GATEWAY=juntos-se-faz e JUNTOS_SE_FAZ_API_TOKEN=<token>
+npm start
+```
+
+**Mock de fallback:** sem `.env`, o padrão é `PAYMENT_GATEWAY=mock`, a
+simulação local determinística descrita acima — assim o avaliador roda o
+fluxo completo sem credencial nenhuma. Os dois adaptadores têm a mesma
+interface (`createPayment` / `getPaymentStatus`).
+
+**Teste realizado em staging (30/12/2026):** criação de pagamento Pix
+`201` com status `pending`, consulta de estado, aprovação
+(`approved`), recusa (`declined`) e cancelamento (`cancelled`) nas ações
+de simulação — tudo sem movimentar dinheiro real.
+
+**Custo:** o acesso à plataforma custou **R$ 8,90**, pagos pelo candidato.
+Conforme o edital, esse valor será informado no e-mail de entrega para
+reembolso integral.
+
+A Pagsmile também foi pesquisada: o sandbox exige conta no portal
+Banking, chaves AK/SK, assinatura HMAC-SHA256 e IP na allowlist, caminho
+mais pesado para o prazo do desafio — por isso a Juntos Se Faz foi a
+escolhida.
 
 ## API
 
@@ -178,10 +215,11 @@ Erros retornam JSON com mensagem clara e HTTP adequado
 npm test
 ```
 
-9 testes automatizados da API (banco em memória, sem tocar em dados
+13 testes automatizados da API (banco em memória, sem tocar em dados
 reais): listagem, criação de pedido com total do servidor, validações,
 fluxo completo até `paid`, idempotência, pagamento recusado, webhook
-duplicado e `404`.
+duplicado, `404` e o adaptador Juntos Se Faz com fetch falso (Bearer,
+payload Pix, mapeamento de status e falha sem token).
 
 ## Uso de inteligência artificial
 
@@ -195,7 +233,7 @@ Conforme o edital, o uso de IA é declarado aqui:
 - **Revisão e validação**: o código foi executado de verdade — servidor
   subido localmente, fluxo completo exercitado (listar produtos, criar
   pedido, iniciar pagamento, consultar estado, webhook duplicado) e os
-  9 testes automatizados rodados até passarem. As decisões técnicas
+  13 testes automatizados rodados até passarem. As decisões técnicas
   (stack, SQLite, mock atrás de camada de integração, idempotência,
   estados de mão única) estão documentadas neste README para serem
   explicadas em entrevista.

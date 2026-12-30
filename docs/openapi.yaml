@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Treino Store API
-  description: API da loja do desafio Full Stack Júnior (produtos, pedidos e pagamentos simulados).
+  description: API da loja do desafio Full Stack Júnior (produtos, pedidos e pagamentos em staging/mock).
   version: 1.0.0
 servers:
   - url: http://localhost:3000
