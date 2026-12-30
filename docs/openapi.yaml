@@ -1,0 +1,126 @@
+openapi: 3.0.3
+info:
+  title: Treino Store API
+  description: API da loja do desafio Full Stack Júnior (produtos, pedidos e pagamentos simulados).
+  version: 1.0.0
+servers:
+  - url: http://localhost:3000
+paths:
+  /api/health:
+    get:
+      summary: Verifica se a API está no ar
+      responses:
+        '200':
+          description: API saudável
+          content:
+            application/json:
+              example: { status: ok }
+  /api/products:
+    get:
+      summary: Lista os produtos
+      responses:
+        '200':
+          description: Lista de produtos (preço em centavos)
+          content:
+            application/json:
+              example:
+                products:
+                  - id: 1
+                    name: Garrafa térmica 750ml
+                    description: Aço inox, mantém a água gelada por até 24h.
+                    priceCents: 8990
+  /api/orders:
+    post:
+      summary: Cria um pedido
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              customerName: Maria Silva
+              customerEmail: maria@exemplo.com
+              items:
+                - productId: 1
+                  quantity: 2
+      responses:
+        '201':
+          description: Pedido criado (total calculado no servidor)
+        '400':
+          description: Dados inválidos
+          content:
+            application/json:
+              example: { error: Informe um e-mail válido. }
+  /api/orders/{id}:
+    get:
+      summary: Consulta um pedido
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Pedido com itens e último pagamento }
+        '404': { description: Pedido não encontrado }
+  /api/orders/{id}/payments:
+    post:
+      summary: Inicia o pagamento de um pedido
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: Mesma chave repetida devolve o mesmo pagamento, sem cobrar duas vezes.
+          schema: { type: string }
+      responses:
+        '201':
+          description: Pagamento iniciado
+          content:
+            application/json:
+              example:
+                payment:
+                  paymentId: 9b1d...-uuid
+                  status: pending
+                  provider: mock
+                  providerPaymentId: mock_9b1d...-uuid
+        '404': { description: Pedido não encontrado }
+        '409': { description: Pedido já está pago }
+  /api/payments/{id}:
+    get:
+      summary: Consulta o estado da transação e sincroniza o pedido
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Estado atual do pagamento e do pedido
+          content:
+            application/json:
+              example:
+                payment:
+                  paymentId: 9b1d...-uuid
+                  status: approved
+                  orderStatus: paid
+        '404': { description: Pagamento não encontrado }
+  /api/webhooks/gateway:
+    post:
+      summary: Webhook do gateway (aviso de mudança de estado)
+      parameters:
+        - name: X-Webhook-Secret
+          in: header
+          required: false
+          description: Obrigatório quando GATEWAY_WEBHOOK_SECRET está configurado.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example: { providerPaymentId: mock_9b1d...-uuid }
+      responses:
+        '200': { description: Aviso processado (duplicados são ignorados com segurança) }
+        '401': { description: Segredo do webhook inválido }
+        '404': { description: Transação não encontrada }
