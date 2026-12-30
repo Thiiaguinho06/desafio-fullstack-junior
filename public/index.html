@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Treino Store — itens para o seu treino</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>Treino Store</h1>
+    <p>Itens simples para treinar em qualquer lugar.</p>
+  </header>
+
+  <main class="layout">
+    <section aria-labelledby="products-title">
+      <h2 id="products-title">Produtos</h2>
+      <p id="products-status" class="status" role="status">Carregando produtos…</p>
+      <div id="products" class="products"></div>
+    </section>
+
+    <section class="checkout" aria-labelledby="checkout-title">
+      <h2 id="checkout-title">Checkout</h2>
+      <form id="checkout-form" novalidate>
+        <label>
+          Nome completo
+          <input id="customer-name" name="customerName" type="text" autocomplete="name" required>
+          <span class="field-error" id="error-name"></span>
+        </label>
+        <label>
+          E-mail
+          <input id="customer-email" name="customerEmail" type="email" autocomplete="email" required>
+          <span class="field-error" id="error-email"></span>
+        </label>
+        <p class="total">Total: <strong id="cart-total">R$ 0,00</strong></p>
+        <button id="pay-button" type="submit">Pagar agora</button>
+        <p class="hint">
+          Pagamento simulado (mock) para demonstração — nenhum valor real é cobrado.
+          Dica de teste: use um e-mail com “recusado” ou “cancelado” para ver os outros estados.
+        </p>
+      </form>
+
+      <div id="payment-result" class="result" hidden>
+        <h3 id="result-title"></h3>
+        <p id="result-message"></p>
+        <p class="result-meta" id="result-meta"></p>
+        <button id="check-status" type="button">Consultar estado da transação</button>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Projeto de demonstração do desafio Full Stack Júnior.</p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
