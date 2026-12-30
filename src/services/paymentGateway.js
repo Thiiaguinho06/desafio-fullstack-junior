@@ -1,13 +1,15 @@
 // Camada de integração com o gateway de pagamento.
 //
-// O edital permite simulação documentada quando o sandbox exige credenciais
-// aprovadas manualmente — é o caso de Pagsmile (conta + chaves AK/SK + IP na
-// allowlist) e Juntos Se Faz (token de staging fornecido pelo gateway).
-// Por isso o padrão é o MockGateway abaixo, claramente identificado.
+// Dois adaptadores com a MESMA interface (createPayment / getPaymentStatus):
+//   - MockGateway: simulação local, padrão para o avaliador rodar sem
+//     credencial nenhuma.
+//   - JuntosSeFazGateway: integração real com o ambiente staging da
+//     Juntos Se Faz (https://www.juntosefaz.com.br/gateway), selecionada
+//     com PAYMENT_GATEWAY=juntos-se-faz e o token em
+//     JUNTOS_SE_FAZ_API_TOKEN, somente no .env do backend — nunca no
+//     frontend e nunca no repositório.
 //
-// Para ligar um gateway real, crie outra classe com a MESMA interface
-// (createPayment / getPaymentStatus) lendo as credenciais de variáveis de
-// ambiente — nunca do frontend — e selecione em createGateway().
+// Trocar de adaptador não muda pedidos, webhook, idempotência nem frontend.
 const crypto = require('node:crypto');
 const { log } = require('../logger');
 
@@ -45,16 +47,117 @@ class MockGateway {
   }
 }
 
-function createGateway() {
-  const kind = process.env.PAYMENT_GATEWAY || 'mock';
-  if (kind !== 'mock') {
-    // Falha explícita em vez de fingir integração: sem credenciais de
-    // sandbox aprovadas, nenhum gateway real é chamado.
-    throw new Error(
-      `PAYMENT_GATEWAY="${kind}" não implementado: use "mock" ou implemente o adaptador em src/services/paymentGateway.js`
-    );
+// Status da Juntos Se Faz -> status interno do sistema.
+const JUNTOS_STATUS_MAP = {
+  pending: 'pending',
+  approved: 'approved',
+  declined: 'failed',
+  failed: 'failed',
+  cancelled: 'cancelled',
+  canceled: 'cancelled',
+};
+
+class JuntosSeFazGateway {
+  // fetchImpl é injetável para testar o adaptador sem rede.
+  constructor({ apiToken, baseUrl, fetchImpl } = {}) {
+    this.provider = 'juntos-se-faz';
+    this.apiToken = apiToken || process.env.JUNTOS_SE_FAZ_API_TOKEN;
+    this.baseUrl = (baseUrl || process.env.JUNTOS_SE_FAZ_BASE_URL || 'https://www.juntosefaz.com.br/gateway/api/v1').replace(/\/$/, '');
+    this.fetchImpl = fetchImpl || fetch;
+    if (!this.apiToken) {
+      throw new Error('JUNTOS_SE_FAZ_API_TOKEN não definido: preencha o token de staging no .env do backend.');
+    }
+    // Desfecho simulado pendente por transação (ver createPayment).
+    this.pendingOutcomes = new Map();
   }
-  return new MockGateway();
+
+  async request(path, options = {}) {
+    let response;
+    try {
+      response = await this.fetchImpl(`${this.baseUrl}${path}`, {
+        ...options,
+        headers: {
+          Authorization: `Bearer ${this.apiToken}`,
+          Accept: 'application/json',
+          ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        },
+        signal: AbortSignal.timeout(15000),
+      });
+    } catch (err) {
+      log('error', 'gateway.request_failed', { provider: this.provider, path, message: err.message });
+      const error = new Error('Gateway de pagamento indisponível. Tente novamente.');
+      error.status = 502;
+      throw error;
+    }
+
+    const body = await response.json().catch(() => null);
+    if (response.status === 404) return null;
+    if (!response.ok) {
+      // Nunca logamos token nem corpo completo da resposta.
+      log('error', 'gateway.request_rejected', { provider: this.provider, path, httpStatus: response.status });
+      const error = new Error('Gateway de pagamento recusou a operação.');
+      error.status = 502;
+      throw error;
+    }
+    return body;
+  }
+
+  // Cria o pagamento Pix no staging. O valor vai em reais (amount), como a
+  // documentação oficial mostra; o total continua calculado no servidor.
+  async createPayment({ orderId, amountCents, customerEmail }) {
+    const created = await this.request('/payments', {
+      method: 'POST',
+      body: JSON.stringify({ amount: amountCents / 100, currency: 'BRL', method: 'pix' }),
+    });
+    if (!created?.id) {
+      const error = new Error('Gateway não retornou o identificador do pagamento.');
+      error.status = 502;
+      throw error;
+    }
+
+    // O staging é simulado: ele expõe ações approve/decline/cancel para
+    // testar os desfechos. Seguimos a mesma convenção do mock (e-mail
+    // contendo "recusado"/"cancelado") e disparamos a ação na primeira
+    // consulta de status, como um pagador real faria minutos depois.
+    let outcome = 'approve';
+    if (customerEmail.includes('recusado')) outcome = 'decline';
+    else if (customerEmail.includes('cancelado')) outcome = 'cancel';
+    this.pendingOutcomes.set(created.id, outcome);
+
+    log('info', 'gateway.payment_created', { provider: this.provider, orderId, providerPaymentId: created.id });
+    return { providerPaymentId: created.id, status: JUNTOS_STATUS_MAP[created.status] || 'pending' };
+  }
+
+  async getPaymentStatus(providerPaymentId) {
+    const outcome = this.pendingOutcomes.get(providerPaymentId);
+    if (outcome) {
+      this.pendingOutcomes.delete(providerPaymentId);
+      // Ação de simulação do staging; se ela falhar, a consulta abaixo
+      // ainda devolve o estado real registrado no gateway.
+      await this.request(`/payments/${encodeURIComponent(providerPaymentId)}/${outcome}`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      }).catch(() => null);
+    }
+
+    const remote = await this.request(`/payments/${encodeURIComponent(providerPaymentId)}`);
+    if (!remote) return null;
+    const status = JUNTOS_STATUS_MAP[remote.status];
+    if (!status) {
+      log('warn', 'gateway.unknown_status', { provider: this.provider, providerPaymentId, remoteStatus: remote.status });
+      return { providerPaymentId, status: 'pending' };
+    }
+    return { providerPaymentId, status };
+  }
 }
 
-module.exports = { createGateway, MockGateway };
+function createGateway() {
+  const kind = process.env.PAYMENT_GATEWAY || 'mock';
+  if (kind === 'mock') return new MockGateway();
+  if (kind === 'juntos-se-faz') return new JuntosSeFazGateway();
+  throw new Error(
+    `PAYMENT_GATEWAY="${kind}" não suportado: use "mock" ou "juntos-se-faz".`
+  );
+}
+
+module.exports = { createGateway, MockGateway, JuntosSeFazGateway };

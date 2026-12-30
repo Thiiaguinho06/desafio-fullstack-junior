@@ -1,1 +1,18 @@
-{"dependencies":{"express":"^4.21.2"},"description":"Loja virtual pequena com checkout e pagamento simulado (desafio Full Stack Júnior)","engines":{"node":">=22.5"},"main":"src/server.js","name":"treino-store","scripts":{"dev":"node --watch src/server.js","start":"node src/server.js","test":"node --test tests/api.test.js"},"type":"commonjs","version":"1.0.0"}
+{
+  "dependencies": {
+    "express": "^4.21.2"
+  },
+  "description": "Loja virtual pequena com checkout e pagamento (desafio Full Stack Júnior)",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "main": "src/server.js",
+  "name": "treino-store",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "test": "node --test tests/api.test.js tests/gateway.test.js"
+  },
+  "type": "commonjs",
+  "version": "1.0.0"
+}
