@@ -132,12 +132,17 @@ class JuntosSeFazGateway {
     const outcome = this.pendingOutcomes.get(providerPaymentId);
     if (outcome) {
       this.pendingOutcomes.delete(providerPaymentId);
-      // Ação de simulação do staging; se ela falhar, a consulta abaixo
-      // ainda devolve o estado real registrado no gateway.
-      await this.request(`/payments/${encodeURIComponent(providerPaymentId)}/${outcome}`, {
+      // Ação de simulação do staging. A resposta dela traz o desfecho;
+      // o GET de consulta do staging é stateless e volta "pending", então
+      // o status válido é o retornado pela ação.
+      const simulated = await this.request(`/payments/${encodeURIComponent(providerPaymentId)}/${outcome}`, {
         method: 'POST',
         body: JSON.stringify({}),
       }).catch(() => null);
+      const simulatedStatus = simulated && JUNTOS_STATUS_MAP[simulated.status];
+      if (simulatedStatus && simulatedStatus !== 'pending') {
+        return { providerPaymentId, status: simulatedStatus };
+      }
     }
 
     const remote = await this.request(`/payments/${encodeURIComponent(providerPaymentId)}`);

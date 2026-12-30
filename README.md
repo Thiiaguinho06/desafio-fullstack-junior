@@ -126,8 +126,10 @@ Como funciona:
   simulação (`POST /payments/:id/approve`, `/decline`, `/cancel`) para
   testar os desfechos; o adaptador dispara a ação na primeira consulta,
   seguindo a mesma convenção do mock (e-mail contendo `recusado` recusa,
-  `cancelado` cancela, qualquer outro aprova) e depois lê o estado real
-  registrado no gateway. Status do gateway são mapeados para o domínio
+  `cancelado` cancela, qualquer outro aprova). A resposta da ação traz o
+  desfecho — o `GET` do staging é stateless e volta `pending`, então o
+  adaptador usa o status retornado pela ação e só consulta o `GET` quando
+  não há desfecho simulado pendente. Status do gateway são mapeados para o domínio
   interno (`declined` vira `failed`, por exemplo).
 - Erros do gateway viram `502` com mensagem clara; timeout de 15s; logs
   estruturados registram evento, pedido e transação — nunca token nem
