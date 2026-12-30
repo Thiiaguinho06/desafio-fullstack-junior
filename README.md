@@ -244,3 +244,9 @@ Conforme o edital, o uso de IA é declarado aqui:
 
 - Frontend hospedado: *(ainda não publicado)*
 - API hospedada: *(ainda não publicada — roda local com `npm start`)*
+
+> Deploy demonstrável (Vercel): o mesmo app Express roda como função
+> serverless (`api/index.js`). No demo público o gateway é o **mock**
+> (nenhum token é exposto) e o SQLite vive em `/tmp`, ou seja, os dados
+> são efêmeros e reiniciam a cada cold start — limitação aceita do demo;
+> localmente o banco é persistente em arquivo.

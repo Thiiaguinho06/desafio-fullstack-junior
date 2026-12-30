@@ -56,7 +56,10 @@ function openDatabase(databasePath) {
 }
 
 function defaultDatabasePath() {
-  return process.env.DATABASE_PATH || path.join(__dirname, '..', 'data.db');
+  if (process.env.DATABASE_PATH) return process.env.DATABASE_PATH;
+  // Na Vercel o disco é efêmero: banco do demo vive em /tmp e reinicia a cada cold start.
+  if (process.env.VERCEL) return '/tmp/treino-store.db';
+  return path.join(__dirname, '..', 'data.db');
 }
 
 module.exports = { openDatabase, defaultDatabasePath };
