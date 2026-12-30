@@ -242,8 +242,9 @@ Conforme o edital, o uso de IA é declarado aqui:
 
 ## Links
 
-- Frontend hospedado: *(ainda não publicado)*
-- API hospedada: *(ainda não publicada — roda local com `npm start`)*
+- Frontend hospedado: https://desafio-fullstack-junior.vercel.app
+- API hospedada: https://desafio-fullstack-junior.vercel.app/api/products
+  (saúde da API: https://desafio-fullstack-junior.vercel.app/api/health)
 
 > Deploy demonstrável (Vercel): o mesmo app Express roda como função
 > serverless (`api/index.js`). No demo público o gateway é o **mock**
