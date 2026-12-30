@@ -104,7 +104,7 @@ async function startPayment(db, gateway, orderId, idempotencyKey) {
     const existing = db.prepare('SELECT * FROM payments WHERE idempotency_key = ?').get(idempotencyKey);
     if (existing) {
       log('info', 'payment.idempotent_replay', { orderId, paymentId: existing.id });
-      return { paymentId: existing.id, status: existing.status, provider: existing.provider };
+      return { paymentId: existing.id, status: existing.status, provider: existing.provider, providerPaymentId: existing.provider_payment_id };
     }
   }
 
@@ -122,7 +122,7 @@ async function startPayment(db, gateway, orderId, idempotencyKey) {
   ).run(paymentId, orderId, gateway.provider, created.providerPaymentId, order.totalCents, created.status, idempotencyKey || null, now, now);
 
   log('info', 'payment.started', { orderId, paymentId, provider: gateway.provider });
-  return { paymentId, status: created.status, provider: gateway.provider };
+  return { paymentId, status: created.status, provider: gateway.provider, providerPaymentId: created.providerPaymentId };
 }
 
 // Consulta o gateway e sincroniza pedido + pagamento no banco.
